@@ -7,77 +7,112 @@
   <meta name="referrer" content="no-referrer">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self'; connect-src 'self' https://*.supabase.co; img-src 'self' https: blob: data:; media-src https: blob:; base-uri 'none'; form-action 'self'; object-src 'none'">
   <title>Administración · letart</title>
+  <link rel="icon" type="image/png" href="icono.png">
+  <link rel="apple-touch-icon" href="icono.png">
   <link rel="stylesheet" href="estilos.css">
 </head>
 <body>
   <p class="aviso" id="aviso" role="status" aria-live="polite" hidden></p>
 
   <main class="acceso" id="acceso" hidden>
-    <form id="form-acceso">
+    <form id="form-acceso" class="tarjeta">
+      <p class="marca"><img src="icono.png" alt="" width="36" height="36">letart</p>
       <h1>Administración</h1>
+      <p class="ayuda">Entra para publicar y editar las obras de la galería.</p>
       <label>Correo <input type="email" name="email" autocomplete="username" required></label>
       <label>Contraseña <input type="password" name="password" autocomplete="current-password" required></label>
+      <label class="casilla"><input type="checkbox" id="ver-clave"> Mostrar contraseña</label>
       <button type="submit" class="primario">Entrar</button>
     </form>
   </main>
 
   <div id="panel" hidden>
-    <header>
-      <strong>letart · admin</strong>
-      <nav>
+    <header class="barra">
+      <p class="marca"><img src="icono.png" alt="" width="36" height="36">letart</p>
+      <nav aria-label="Secciones">
         <button type="button" data-vista="obras" aria-pressed="true">Obras</button>
         <button type="button" data-vista="categorias" aria-pressed="false">Categorías</button>
       </nav>
-      <a id="ver-galeria" target="_blank" rel="noopener">Ver galería</a>
-      <button type="button" id="salir">Salir</button>
+      <a id="ver-galeria" target="_blank" rel="noopener">Ver galería ↗</a>
+      <button type="button" class="discreto" id="salir">Salir</button>
     </header>
 
     <main id="vista-obras">
-      <button type="button" class="primario" id="nueva-obra">+ Nueva obra</button>
+      <div class="titular">
+        <div>
+          <h1>Obras</h1>
+          <p class="ayuda" id="resumen"></p>
+        </div>
+        <button type="button" class="primario" id="nueva-obra">+ Nueva obra</button>
+      </div>
+      <input type="search" id="buscar" placeholder="Buscar por título o técnica…" aria-label="Buscar obras">
+      <div class="filtros" id="filtros" role="group" aria-label="Filtrar por categoría"></div>
       <div id="lista-obras"></div>
     </main>
 
     <main id="vista-categorias" hidden>
+      <div class="titular">
+        <div>
+          <h1>Categorías</h1>
+          <p class="ayuda">Cada categoría es una sala. Aparece en la galería cuando tiene al menos una obra.</p>
+        </div>
+      </div>
       <form id="form-categoria" class="tarjeta">
         <h2>Nueva categoría</h2>
-        <label>Nombre <input name="nombre" maxlength="20" required></label>
-        <label>Subtítulo <input name="subtitulo" maxlength="80"></label>
-        <label>Estilo de sala <select name="tema"></select></label>
+        <div class="dos">
+          <label>Nombre (máx. 20) <input name="nombre" maxlength="20" class="mayusculas" placeholder="Cerámica" required></label>
+          <label>Subtítulo <input name="subtitulo" maxlength="80" class="mayusculas" placeholder="Piezas únicas"></label>
+        </div>
+        <label>Estilo de sala <span class="con-muestra"><span class="muestra" aria-hidden="true"></span><select name="tema"></select></span></label>
         <button type="submit" class="primario">Crear categoría</button>
       </form>
-      <p class="ayuda">Una categoría aparece en la galería cuando tiene al menos una obra.</p>
       <div id="lista-categorias"></div>
     </main>
   </div>
 
-  <dialog id="editor">
+  <dialog id="editor" aria-labelledby="editor-titulo">
     <form id="form-obra">
-      <h2 id="editor-titulo">Nueva obra</h2>
-      <img id="vista-imagen" alt="" hidden>
-      <label><span id="rotulo-imagen">Imagen de la obra</span> <input type="file" name="imagen" accept="image/jpeg,image/png,image/webp"></label>
-      <label>Título <input name="titulo" maxlength="120" required></label>
-      <label>Categoría <select name="categoria_id" required></select></label>
-      <div class="dos">
-        <label>Técnica <input name="tecnica" placeholder="Óleo"></label>
-        <label>Medidas <input name="medidas" placeholder="40 × 30 cm"></label>
+      <div class="editor-cabeza">
+        <h2 id="editor-titulo">Nueva obra</h2>
+        <button type="button" class="discreto" id="cerrar-x" aria-label="Cerrar editor">✕</button>
       </div>
-      <label>Nota corta <input name="nota" placeholder="Réplica de…"></label>
-      <label>Texto de la artista <textarea name="texto" rows="6"></textarea></label>
-      <label>Descripción de la imagen (para lectores de pantalla) <input name="alt"></label>
-      <fieldset>
-        <legend>Proceso</legend>
-        <ul id="lista-proceso"></ul>
-        <label>Añadir fotos o videos (jpg, png, webp, mp4, mov, webm; máx. 50 MB cada uno)
-          <input type="file" name="proceso" accept="image/jpeg,image/png,image/webp,video/mp4,video/webm,video/quicktime,video/x-m4v,.mov,.m4v" multiple></label>
-        <ul id="nuevos-proceso"></ul>
-        <small>Para videos de iPhone usa Ajustes → Cámara → Formatos → «Más compatible», así se ven en cualquier teléfono.</small>
-      </fieldset>
-      <div class="acciones">
+      <div class="editor-cuerpo">
+        <fieldset>
+          <legend>1 · Imagen</legend>
+          <img id="vista-imagen" alt="Vista previa de la obra" hidden>
+          <label><span id="rotulo-imagen">Imagen de la obra</span> <input type="file" name="imagen" accept="image/jpeg,image/png,image/webp"></label>
+          <small>Arrastra una foto aquí o tócalo para elegirla.</small>
+        </fieldset>
+        <fieldset>
+          <legend>2 · Ficha</legend>
+          <label>Título <input name="titulo" maxlength="120" required></label>
+          <label>Categoría <select name="categoria_id" required></select></label>
+          <div class="dos">
+            <label>Técnica <input name="tecnica" placeholder="Óleo"></label>
+            <label>Medidas <input name="medidas" placeholder="40 × 30 cm"></label>
+          </div>
+          <label>Nota corta <input name="nota" placeholder="Réplica de…"></label>
+          <label>Texto de la artista <textarea name="texto" rows="5" placeholder="La historia de la obra, en qué se inspiró, cómo la pintó…"></textarea></label>
+          <details>
+            <summary>Accesibilidad</summary>
+            <label>Descripción de la imagen (para lectores de pantalla) <input name="alt" placeholder="Si se deja vacío se usa el título"></label>
+          </details>
+        </fieldset>
+        <fieldset>
+          <legend>3 · Proceso (opcional)</legend>
+          <ul id="lista-proceso"></ul>
+          <label>Añadir fotos o videos
+            <input type="file" name="proceso" accept="image/jpeg,image/png,image/webp,video/mp4,video/webm,video/quicktime,video/x-m4v,.mov,.m4v" multiple></label>
+          <ul id="nuevos-proceso"></ul>
+          <small>JPG, PNG, WebP, MP4, MOV o WebM, hasta 50 MB cada uno. En iPhone usa Ajustes → Cámara → Formatos → «Más compatible».</small>
+        </fieldset>
         <button type="button" class="peligro" id="eliminar-obra">Eliminar obra</button>
-        <button type="button" id="cerrar-editor">Cerrar</button>
+      </div>
+      <div class="editor-pie">
+        <p class="estado" id="estado-editor" role="status"></p>
+        <button type="button" id="cerrar-editor">Cancelar</button>
         <button type="submit" class="primario">Guardar</button>
       </div>
-      <p class="estado" id="estado-editor" role="status"></p>
     </form>
   </dialog>
 

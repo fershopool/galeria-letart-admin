@@ -14,7 +14,7 @@ const FOTO = path.join(GALERIA, 'img/libre-pastel.jpg');
 const MP4 = path.join(process.env.CAPTURAS || require('os').tmpdir(), 'prueba.mp4');
 require('child_process').execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=size=320x240:rate=15:duration=3', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', MP4]);
 const VIDEO = fs.readFileSync(MP4);
-const TIPOS = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.jpg': 'image/jpeg', '.webp': 'image/webp' };
+const TIPOS = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.png': 'image/png' };
 
 // Imita la parte de supabase-js que usa el panel
 const FALSO = `(() => {
@@ -102,7 +102,7 @@ async function panel(b) {
   assert.deepStrictEqual(await falso(() => __falso.db.categorias.map(c => c.slug)), ['ceramica', 'murales', 'ceramica-2']);
   await p.click('[aria-label="Subir MURALES"]');
   await p.waitForFunction(() => __falso.db.categorias.find(c => c.slug === 'murales').orden === 0 && !document.body.hasAttribute('aria-busy'));
-  await p.locator('#lista-categorias .fila').last().getByText('Eliminar').click(); await aviso('eliminada');
+  await p.locator('#lista-categorias .fila').last().getByRole('button', { name: 'Eliminar' }).click(); await aviso('eliminada');
 
   // Obra nueva con imagen y proceso
   await p.click('[data-vista=obras]'); await p.click('#nueva-obra');
@@ -119,10 +119,18 @@ async function panel(b) {
   assert.strictEqual(await p.locator('#lista-obras img[src="x"]').count(), 0, 'el título no se interpreta como HTML');
 
   assert.deepStrictEqual(await falso(() => __falso.db.procesos.map(p => [p.texto, p.archivo.split('.').pop()])), [['Boceto a lápiz', 'jpg'], ['Primera capa', 'mp4']]);
+  assert(await p.isHidden('#editor'), 'al guardar se cierra');
+  const reabrir = () => p.locator('#lista-obras .abrir').first().click();
+  await reabrir();
   assert.strictEqual(await p.locator('#nuevos-proceso li').count(), 0);
   await p.fill('#lista-proceso li:nth-child(2) textarea', 'Capa corregida');
   await p.click('#form-obra button[type=submit]');
   await p.waitForFunction(() => __falso.db.procesos[1].texto === 'Capa corregida' && !document.body.hasAttribute('aria-busy'));
+  await reabrir();
+  // Reordenar pasos del proceso
+  await p.click('[aria-label="Subir el paso 2"]');
+  await p.waitForFunction(() => __falso.db.procesos[1].orden === 0 && !document.body.hasAttribute('aria-busy'));
+  assert.strictEqual(await p.inputValue('#lista-proceso li:first-child textarea'), 'Capa corregida');
   // Un video ilegible se rechaza sin subirlo
   await p.setInputFiles('[name=proceso]', { name: 'roto.mp4', mimeType: 'video/mp4', buffer: Buffer.from('x') });
   await p.click('#form-obra button[type=submit]'); await aviso('No se puede reproducir');
@@ -132,9 +140,29 @@ async function panel(b) {
   await p.setInputFiles('[name=proceso]', FOTO);
   await p.selectOption('[name=categoria_id]', { label: 'MURALES' });
   await p.click('#form-obra button[type=submit]'); await p.waitForFunction(() => __falso.db.procesos.length === 3 && !document.body.hasAttribute('aria-busy'));
-  await p.locator('#lista-proceso button').first().click(); await aviso('Archivo quitado');
+  await reabrir();
+  await p.locator('#lista-proceso .peligro').first().click(); await aviso('Archivo quitado');
   assert.deepStrictEqual(await falso(() => [__falso.db.obras.length, __falso.db.procesos.length, __falso.archivos.size]), [1, 2, 3]);
   await p.screenshot({ path: path.join(process.env.CAPTURAS || '/tmp', 'admin-editor.png') });
+  // Búsqueda sin acentos y aviso al descartar cambios
+  await p.fill('#form-obra [name=nota]', 'sin guardar');
+  await p.click('#cerrar-x');   // el diálogo de confirmación se acepta
+  assert(await p.isHidden('#editor'));
+  await p.fill('#buscar', 'no existe');
+  assert.strictEqual(await p.locator('#lista-obras .obra').count(), 0);
+  await p.fill('#buscar', 'ONERROR');
+  assert.strictEqual(await p.locator('#lista-obras .obra').count(), 1);
+  await p.fill('#buscar', '');
+  await p.screenshot({ path: path.join(process.env.CAPTURAS || '/tmp', 'admin-obras.png'), fullPage: true });
+  await p.click('[data-vista=categorias]');
+  await p.screenshot({ path: path.join(process.env.CAPTURAS || '/tmp', 'admin-categorias.png'), fullPage: true });
+  assert(await p.locator('#lista-categorias .primario').first().isDisabled(), 'guardar solo con cambios');
+  await p.locator('#lista-categorias input').first().fill('Barro');
+  await p.locator('#lista-categorias .primario').first().click(); await aviso('Categoría guardada');
+  assert(await falso(() => __falso.db.categorias.some(c => c.nombre === 'BARRO')));
+  await p.click('[data-vista=obras]');
+  await reabrir();
+  assert.strictEqual(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'sin desborde en móvil');
   await p.click('#eliminar-obra'); await aviso('Obra eliminada');
   assert.deepStrictEqual(await falso(() => [__falso.db.obras.length, __falso.db.procesos.length, __falso.archivos.size]), [0, 0, 0]);
   await p.click('#salir');
@@ -146,7 +174,7 @@ async function panel(b) {
 
 async function galeria(b, modo) {
   const ctx = await b.newContext({ viewport: modo === 'movil' ? { width: 390, height: 844 } : { width: 1440, height: 800 }, hasTouch: modo === 'movil', isMobile: modo === 'movil' });
-  await servir(ctx, 'https://letart.test', GALERIA, modo === 'local' ? {} : { '/js/config.js': `const SUPABASE={url:'${API}',clave:'x'};` });
+  await servir(ctx, 'https://letart.test', GALERIA, { '/js/config.js': modo === 'local' ? "const SUPABASE={url:'',clave:''};" : `const SUPABASE={url:'${API}',clave:'x'};` });
   const cat = (id, slug, nombre, tema, orden) => ({ id, slug, nombre, subtitulo: 'SUB', tema, orden });
   const obra = (id, categoria_id, titulo, procesos = []) => ({ id, categoria_id, titulo, tecnica: 'Óleo', medidas: '', nota: '', texto: 'Texto remoto', alt: '', imagen: `${API}/storage/v1/object/public/letart/${id}.jpg`, orden: 0, procesos });
   await ctx.route(API + '/rest/v1/**', r => {
@@ -190,6 +218,18 @@ async function galeria(b, modo) {
     const caja = await p.locator('#reproductor').boundingBox();
     assert(caja.x >= 0 && caja.x + caja.width <= p.viewportSize().width && caja.y + caja.height <= p.viewportSize().height, 'controles dentro de la pantalla');
     await p.screenshot({ path: path.join(process.env.CAPTURAS || '/tmp', `proceso-video-${modo}.png`) });
+    assert(await p.isVisible('#video-grande'), 'botón central al pausar');
+    await p.$eval('#video-volumen', i => { i.value = 30; i.dispatchEvent(new Event('input')); });
+    await p.waitForFunction(() => Math.abs(document.querySelector('#visor-video').volume - .3) < .01);
+    await p.click('#video-sonido');
+    await p.waitForFunction(() => document.querySelector('#video-volumen').value === '0');
+    await p.click('#video-sonido');
+    await p.waitForFunction(() => document.querySelector('#video-volumen').value === '30');
+    await p.focus('#video-volumen'); await p.keyboard.press('ArrowRight');
+    assert.strictEqual(await p.textContent('#paso-numero'), 'Paso 2 de 2', 'las flechas en el volumen no cambian de paso');
+    await p.click('#video-grande');
+    await p.waitForFunction(() => !document.querySelector('#visor-video').paused);
+    await p.waitForSelector('#video-grande', { state: 'hidden' });
     await p.click('#paso-siguiente');
     assert.strictEqual(await p.textContent('#paso-numero'), 'Obra terminada');
     await p.locator('.visor-mini').first().click(); await p.waitForTimeout(600);
