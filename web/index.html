@@ -67,8 +67,10 @@
       <fieldset>
         <legend>Proceso</legend>
         <ul id="lista-proceso"></ul>
-        <label>Añadir fotos o videos (jpg, png, webp, mp4, webm; máx. 50 MB cada uno)
-          <input type="file" name="proceso" accept="image/jpeg,image/png,image/webp,video/mp4,video/webm" multiple></label>
+        <label>Añadir fotos o videos (jpg, png, webp, mp4, mov, webm; máx. 50 MB cada uno)
+          <input type="file" name="proceso" accept="image/jpeg,image/png,image/webp,video/mp4,video/webm,video/quicktime,video/x-m4v,.mov,.m4v" multiple></label>
+        <ul id="nuevos-proceso"></ul>
+        <small>Para videos de iPhone usa Ajustes → Cámara → Formatos → «Más compatible», así se ven en cualquier teléfono.</small>
       </fieldset>
       <div class="acciones">
         <button type="button" class="peligro" id="eliminar-obra">Eliminar obra</button>

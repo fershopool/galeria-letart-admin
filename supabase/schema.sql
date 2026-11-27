@@ -45,6 +45,7 @@ create table public.letart_procesos (
   id      uuid primary key default gen_random_uuid(),
   obra_id uuid not null references public.letart_obras (id) on delete cascade,
   archivo text not null check (archivo ~ '^https://'),
+  texto   text not null default '' check (length(texto) <= 600),
   orden   integer not null default 0,
   creado  timestamptz not null default now()
 );

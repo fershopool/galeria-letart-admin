@@ -36,9 +36,13 @@ dialog::backdrop { background: rgba(0, 0, 0, .6); }
 #vista-imagen { max-width: 100%; max-height: 220px; justify-self: center; }
 .dos { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; }
 fieldset { display: grid; gap: 10px; padding: 12px; border: 1px solid var(--linea); border-radius: 8px; }
-#lista-proceso { display: flex; flex-wrap: wrap; gap: 10px; list-style: none; }
-#lista-proceso li { display: grid; gap: 4px; width: 120px; }
-#lista-proceso img, #lista-proceso video { width: 120px; height: 90px; object-fit: cover; background: #000; border-radius: 6px; }
+#lista-proceso, #nuevos-proceso { display: grid; gap: 10px; list-style: none; }
+:is(#lista-proceso, #nuevos-proceso):empty { display: none; }
+:is(#lista-proceso, #nuevos-proceso) li { display: grid; grid-template-columns: 120px minmax(0, 1fr); align-items: start; gap: 6px 10px; }
+:is(#lista-proceso, #nuevos-proceso) :is(img, video) { width: 120px; height: 90px; object-fit: cover; background: #000; border-radius: 6px; }
+:is(#lista-proceso, #nuevos-proceso) textarea { height: 90px; resize: vertical; }
+#lista-proceso button { grid-column: 2; justify-self: end; }
+#nuevos-proceso li { padding: 8px; border: 1px dashed var(--salvia); border-radius: 8px; }
 .acciones { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; }
 .acciones .peligro { margin-right: auto; }
 .estado { font-size: 14px; }

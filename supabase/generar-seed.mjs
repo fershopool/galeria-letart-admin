@@ -6,7 +6,12 @@ import { createHash } from 'node:crypto';
 const SITIO = 'https://fershopool.github.io/galeria-letart/';
 const { OBRAS, SALAS } = new Function('window', readFileSync(process.argv[2], 'utf8') + '\nreturn { OBRAS, SALAS };')({});
 
-const q = v => `'${String(v ?? '').replace(/'/g, "''")}'`;
+// Salida solo ASCII: pbcopy sin UTF-8 en el locale corrompe los acentos al pegar en Supabase
+const q = v => {
+  const s = String(v ?? '').replace(/'/g, "''");
+  if (!/[^\x20-\x7e]/.test(s)) return `'${s}'`;
+  return `U&'${s.replace(/\\/g, '\\\\').replace(/[^\x20-\x7e]/gu, c => '\\+' + c.codePointAt(0).toString(16).padStart(6, '0'))}'`;
+};
 // uuid estable a partir del id antiguo, para poder repetir el seed sin duplicar
 const uuid = s => createHash('md5').update(s).digest('hex').replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, '$1-$2-$3-$4-$5');
 const abs = ruta => (/^https:/.test(ruta) ? ruta : SITIO + ruta);

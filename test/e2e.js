@@ -10,6 +10,10 @@ const ADMIN = path.join(__dirname, '../web');
 const GALERIA = path.join(__dirname, '../../galeria-letart');
 const API = 'https://prueba.supabase.co';
 const FOTO = path.join(GALERIA, 'img/libre-pastel.jpg');
+// Video de prueba de 3 s generado con ffmpeg
+const MP4 = path.join(process.env.CAPTURAS || require('os').tmpdir(), 'prueba.mp4');
+require('child_process').execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=size=320x240:rate=15:duration=3', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', MP4]);
+const VIDEO = fs.readFileSync(MP4);
 const TIPOS = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.jpg': 'image/jpeg', '.webp': 'image/webp' };
 
 // Imita la parte de supabase-js que usa el panel
@@ -62,7 +66,8 @@ async function servir(ctx, origen, carpeta, extra = {}) {
     if (!fs.existsSync(f)) return r.fulfill({ status: 404, body: '' });
     return r.fulfill({ path: f, contentType: TIPOS[path.extname(f)] });
   });
-  await ctx.route(API + '/storage/**', r => r.fulfill({ path: FOTO, contentType: 'image/jpeg' }));
+  await ctx.route(API + '/storage/**', r => r.request().url().includes('.mp4')
+    ? r.fulfill({ body: VIDEO, contentType: 'video/mp4' }) : r.fulfill({ path: FOTO, contentType: 'image/jpeg' }));
 }
 
 async function panel(b) {
@@ -105,10 +110,23 @@ async function panel(b) {
   await p.fill('#form-obra [name=titulo]', '<img src=x onerror=alert(1)>');
   await p.selectOption('[name=categoria_id]', { label: 'CERÁMICA' });
   await p.fill('[name=texto]', 'Mi historia');
-  await p.setInputFiles('[name=proceso]', [{ name: 'f.jpg', mimeType: 'image/jpeg', buffer: fs.readFileSync(FOTO) }, { name: 'v.mp4', mimeType: 'video/mp4', buffer: Buffer.from('x') }]);
+  await p.setInputFiles('[name=proceso]', [{ name: 'f.jpg', mimeType: 'image/jpeg', buffer: fs.readFileSync(FOTO) }, { name: 'v.mov', mimeType: 'video/quicktime', buffer: VIDEO }]);
+  assert.strictEqual(await p.locator('#nuevos-proceso li').count(), 2);
+  await p.fill('#nuevos-proceso li:nth-child(1) textarea', 'Boceto a lápiz');
+  await p.fill('#nuevos-proceso li:nth-child(2) textarea', 'Primera capa');
   await p.click('#form-obra button[type=submit]'); await aviso('Obra guardada');
   assert.deepStrictEqual(await falso(() => [__falso.db.obras.length, __falso.db.procesos.length, __falso.archivos.size]), [1, 2, 3]);
   assert.strictEqual(await p.locator('#lista-obras img[src="x"]').count(), 0, 'el título no se interpreta como HTML');
+
+  assert.deepStrictEqual(await falso(() => __falso.db.procesos.map(p => [p.texto, p.archivo.split('.').pop()])), [['Boceto a lápiz', 'jpg'], ['Primera capa', 'mp4']]);
+  assert.strictEqual(await p.locator('#nuevos-proceso li').count(), 0);
+  await p.fill('#lista-proceso li:nth-child(2) textarea', 'Capa corregida');
+  await p.click('#form-obra button[type=submit]');
+  await p.waitForFunction(() => __falso.db.procesos[1].texto === 'Capa corregida' && !document.body.hasAttribute('aria-busy'));
+  // Un video ilegible se rechaza sin subirlo
+  await p.setInputFiles('[name=proceso]', { name: 'roto.mp4', mimeType: 'video/mp4', buffer: Buffer.from('x') });
+  await p.click('#form-obra button[type=submit]'); await aviso('No se puede reproducir');
+  assert.deepStrictEqual(await falso(() => [__falso.db.procesos.length, __falso.archivos.size]), [2, 3]);
 
   // Editar: agregar proceso a una obra ya publicada, quitar uno y cambiar de categoría
   await p.setInputFiles('[name=proceso]', FOTO);
@@ -135,7 +153,7 @@ async function galeria(b, modo) {
     if (modo === 'caido') return r.fulfill({ status: 500, body: '' });
     const body = r.request().url().includes('/letart_categorias?')
       ? [cat('a', 'ceramica', '<b>CERÁMICA</b>', 'replicas', 0), cat('b', 'vacia', 'VACÍA', 'libre', 1), cat('c', 'murales', 'MURALES', 'replicas', 2)]
-      : [obra('2', 'c', 'Segunda'), obra('1', 'a', 'Primera', [{ archivo: `${API}/storage/v1/object/public/letart/p.jpg`, orden: 0, creado: '1' }])];
+      : [obra('2', 'c', 'Segunda'), obra('1', 'a', 'Primera', [{ archivo: `${API}/storage/v1/object/public/letart/p.jpg`, texto: '<i>Boceto</i>', orden: 0, creado: '1' }, { archivo: `${API}/storage/v1/object/public/letart/v.mp4`, texto: 'Pintando', orden: 1, creado: '2' }])];
     return r.fulfill({ json: body, headers: { 'access-control-allow-origin': '*' } });
   });
   const p = await ctx.newPage();
@@ -158,9 +176,28 @@ async function galeria(b, modo) {
     await p.evaluate(() => document.querySelector('.obra-btn').click());
     await p.waitForTimeout(900);
     assert.strictEqual(await p.textContent('#visor-titulo'), 'Primera');
-    assert.strictEqual(await p.locator('.visor-mini').count(), 2);
     assert.strictEqual(await p.textContent('#visor-artista'), 'Texto remoto');
     await p.screenshot({ path: path.join(process.env.CAPTURAS || '/tmp', `visor-${modo}.png`) });
+    await p.click('#visor-proceso');
+    assert.strictEqual(await p.locator('.visor-mini').count(), 3);
+    assert.strictEqual(await p.textContent('#paso-texto'), '<i>Boceto</i>');
+    assert(await p.isDisabled('#paso-anterior') && await p.isHidden('#reproductor'));
+    await p.keyboard.press('ArrowRight');
+    await p.waitForFunction(() => !document.querySelector('#visor-video').paused && document.querySelector('#visor-video').currentTime > 0);
+    assert(await p.isVisible('#reproductor'));
+    await p.click('#video-play');
+    assert.strictEqual(await p.$eval('#visor-video', v => v.paused), true);
+    const caja = await p.locator('#reproductor').boundingBox();
+    assert(caja.x >= 0 && caja.x + caja.width <= p.viewportSize().width && caja.y + caja.height <= p.viewportSize().height, 'controles dentro de la pantalla');
+    await p.screenshot({ path: path.join(process.env.CAPTURAS || '/tmp', `proceso-video-${modo}.png`) });
+    await p.click('#paso-siguiente');
+    assert.strictEqual(await p.textContent('#paso-numero'), 'Obra terminada');
+    await p.locator('.visor-mini').first().click(); await p.waitForTimeout(600);
+    await p.screenshot({ path: path.join(process.env.CAPTURAS || '/tmp', `proceso-foto-${modo}.png`) });
+    await p.keyboard.press('Escape');
+    assert(await p.isHidden('#visor-pasos') && await p.isVisible('#visor-titulo'));
+    await p.keyboard.press('Escape');
+    assert(await p.isHidden('#visor'));
   }
   assert.deepStrictEqual(errores, []);
   await ctx.close();

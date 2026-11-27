@@ -7,7 +7,9 @@
   const MARCA_PUBLICA = `/storage/v1/object/public/${BUCKET}/`;
   const MAX_BYTES = 50 * 1024 * 1024;
   const LADO_MAX = 2400;   // px: las fotos del teléfono se reducen antes de subir
-  const ES_VIDEO = /\.(mp4|webm)$/i;
+  const ES_VIDEO = /\.(mp4|webm|mov|m4v)$/i;
+  // .mov y .m4v son el mismo contenedor que mp4: se suben como mp4 para que Chrome los reproduzca
+  const TIPOS_VIDEO = { 'video/mp4': 'mp4', 'video/webm': 'webm', 'video/quicktime': 'mp4', 'video/x-m4v': 'mp4' };
   const TEMAS = {
     mascotas: 'Terracota y madera', naturaleza: 'Invernadero verde', replicas: 'Salón clásico',
     digital: 'Sala oscura digital', libre: 'Taller claro', textiles: 'Índigo y tela',
@@ -96,13 +98,31 @@
     return blob;
   }
 
+  // Rechaza videos que el navegador no puede mostrar (códec raro o archivo dañado)
+  function comprobarVideo(blob, nombre) {
+    return new Promise((ok, mal) => {
+      const v = el('video', { preload: 'metadata', muted: true });
+      const url = URL.createObjectURL(blob);
+      const fin = bien => {
+        clearTimeout(t);
+        v.onloadedmetadata = v.onerror = null;
+        URL.revokeObjectURL(url);
+        if (bien) ok(); else mal(new Error(`No se puede reproducir ${nombre}. Expórtalo como MP4 (H.264).`));
+      };
+      const t = setTimeout(fin, 15000, false);
+      v.onloadedmetadata = () => fin(v.videoWidth > 0);
+      v.onerror = () => fin(false);
+      v.src = url;
+    });
+  }
+
   async function subir(archivo, carpeta) {
-    const video = archivo.type === 'video/mp4' || archivo.type === 'video/webm';
-    if (!video && !/^image\/(jpeg|png|webp)$/.test(archivo.type)) throw new Error(`Formato no admitido: ${archivo.name}`);
-    const cuerpo = video ? archivo : await prepararImagen(archivo);
+    const extVideo = TIPOS_VIDEO[archivo.type];
+    if (!extVideo && !/^image\/(jpeg|png|webp)$/.test(archivo.type)) throw new Error(`Formato no admitido: ${archivo.name}`);
+    const cuerpo = extVideo ? archivo.slice(0, archivo.size, `video/${extVideo}`) : await prepararImagen(archivo);
     if (cuerpo.size > MAX_BYTES) throw new Error(`${archivo.name} pesa más de 50 MB`);
-    const ext = video ? archivo.type.split('/')[1] : 'jpg';
-    const ruta = `${carpeta}/${crypto.randomUUID()}.${ext}`;
+    if (extVideo) await comprobarVideo(cuerpo, archivo.name);
+    const ruta = `${carpeta}/${crypto.randomUUID()}.${extVideo || 'jpg'}`;
     await pedir(db.storage.from(BUCKET).upload(ruta, cuerpo, { contentType: cuerpo.type, cacheControl: '31536000' }));
     return db.storage.from(BUCKET).getPublicUrl(ruta).data.publicUrl;
   }
@@ -177,6 +197,8 @@
     estado('');
     const campos = formObra.elements;
     campos.categoria_id.replaceChildren(...categorias.map(c => el('option', { value: c.id, textContent: c.nombre })));
+    borradores.clear();
+    textosNuevos.clear();
     for (const k of ['titulo', 'categoria_id', 'tecnica', 'medidas', 'nota', 'texto', 'alt']) {
       if (obra) campos[k].value = obra[k];
     }
@@ -194,10 +216,35 @@
     if (editando) vista.src = editando.imagen; else vista.removeAttribute('src');
     const propios = editando ? procesos.filter(p => p.obra_id === editando.id) : [];
     $('#lista-proceso').replaceChildren(...propios.map((p, i) => el('li', {},
-      ES_VIDEO.test(p.archivo)
-        ? el('video', { src: p.archivo, controls: true, preload: 'metadata' })
-        : el('img', { src: p.archivo, alt: `Proceso ${i + 1}` }),
+      medio(p.archivo, ES_VIDEO.test(p.archivo), `Proceso ${i + 1}`),
+      campoTexto(borradores.get(p.id) ?? p.texto ?? '', `Descripción del paso ${i + 1}`, v => borradores.set(p.id, v)),
       el('button', { type: 'button', className: 'peligro', textContent: 'Quitar', onclick: () => quitarProceso(p) }))));
+    pintarNuevos();
+  }
+
+  // Lo escrito y aún sin guardar sobrevive a los repintados
+  const borradores = new Map();     // id del paso → texto
+  const textosNuevos = new Map();   // archivo por subir → texto
+  const clave = a => `${a.name}|${a.size}|${a.lastModified}`;
+  let vistas = [];                  // URLs temporales de las vistas previas
+
+  const medio = (src, video, alt) => video
+    ? el('video', { src, controls: true, preload: 'metadata' })
+    : el('img', { src, alt });
+  const campoTexto = (value, ariaLabel, alEscribir) => el('textarea', {
+    value, ariaLabel, maxLength: 600, placeholder: 'Describe este paso (opcional)', oninput: e => alEscribir(e.target.value),
+  });
+
+  function pintarNuevos() {
+    vistas.forEach(URL.revokeObjectURL);
+    vistas = [];
+    $('#nuevos-proceso').replaceChildren(...[...formObra.elements.proceso.files].map(a => {
+      const video = a.type.startsWith('video/');
+      const url = URL.createObjectURL(video ? a.slice(0, a.size, 'video/mp4') : a);
+      vistas.push(url);
+      return el('li', {}, medio(url, video, a.name),
+        campoTexto(textosNuevos.get(clave(a)) || '', `Descripción de ${a.name}`, v => textosNuevos.set(clave(a), v)));
+    }));
   }
 
   async function quitarProceso(p) {
@@ -209,6 +256,8 @@
       pintarEditor();   // sin reset: no se pierde lo escrito en el formulario
     }, 'Archivo quitado');
   }
+
+  formObra.elements.proceso.addEventListener('change', pintarNuevos);
 
   formObra.addEventListener('submit', async ev => {
     ev.preventDefault();
@@ -241,6 +290,15 @@
       if (anterior && nuevaUrl) await borrarArchivos([anterior.imagen]);
       f.imagen.value = '';   // ya guardada: un reintento no la vuelve a subir
 
+      try {
+        for (const p of procesos.filter(p => p.obra_id === editando.id)) {
+          const texto = borradores.get(p.id)?.trim();
+          if (texto !== undefined && texto !== p.texto) await cambiar(db.from('letart_procesos').update({ texto }).eq('id', p.id));
+        }
+      } catch (e) {
+        throw new Error(`La obra se guardó, pero no las descripciones del proceso: ${e.message}`);
+      }
+
       const base = siguiente(procesos.filter(p => p.obra_id === editando.id));
       let hechos = 0;
       try {
@@ -248,7 +306,7 @@
           estado(`Subiendo proceso ${hechos + 1} de ${extras.length}…`);
           const url = await subir(archivo, `proceso/${editando.id}`);
           try {
-            await cambiar(db.from('letart_procesos').insert({ obra_id: editando.id, archivo: url, orden: base + hechos }));
+            await cambiar(db.from('letart_procesos').insert({ obra_id: editando.id, archivo: url, orden: base + hechos, texto: (textosNuevos.get(clave(archivo)) || '').trim() }));
           } catch (e) {
             await borrarArchivos([url]);
             throw e;

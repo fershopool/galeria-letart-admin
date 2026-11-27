@@ -48,6 +48,8 @@ begin
   insert into public.letart_categorias (slug, nombre) values ('nueva', 'Nueva') returning id into c;
   insert into public.letart_obras (categoria_id, titulo, imagen) values (c, 'Obra', 'https://x/y.jpg') returning id into o;
   insert into public.letart_procesos (obra_id, archivo) values (o, 'https://x/p.mp4');
+  update public.letart_procesos set texto = 'boceto' where obra_id = o;
+  assert exists (select 1 from public.letart_procesos where obra_id = o and texto = 'boceto'), 'la admin edita la descripcion';
   insert into storage.objects (bucket_id, name) values ('letart', 'x.jpg');
   perform public.debe_fallar(format('delete from public.letart_categorias where id = %L', c));
   perform public.debe_fallar($q$insert into public.letart_categorias (slug, nombre) values ('Mal Slug"', 'X')$q$);
