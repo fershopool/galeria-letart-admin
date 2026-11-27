@@ -1,0 +1,178 @@
+// Prueba de extremo a extremo del panel y de la galería, con un Supabase simulado.
+// Uso: node test/e2e.js   (PLAYWRIGHT=/ruta/a/playwright si no está instalado en el proyecto)
+// Los permisos reales se prueban aparte con supabase/test.sh.
+const { chromium } = require(process.env.PLAYWRIGHT || 'playwright');
+const fs = require('fs');
+const path = require('path');
+const assert = require('assert');
+
+const ADMIN = path.join(__dirname, '../web');
+const GALERIA = path.join(__dirname, '../../galeria-letart');
+const API = 'https://prueba.supabase.co';
+const FOTO = path.join(GALERIA, 'img/libre-pastel.jpg');
+const TIPOS = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.jpg': 'image/jpeg', '.webp': 'image/webp' };
+
+// Imita la parte de supabase-js que usa el panel
+const FALSO = `(() => {
+  const db = { categorias: [], obras: [], procesos: [] }, archivos = new Set();
+  let n = 0, sesion = null;
+  const uid = () => 'id-' + (++n);
+  window.__falso = { db, archivos };
+  function consulta(t) {
+    let op = 'select', valor, filtro = () => true;
+    const q = {
+      select: () => q, order: () => q,
+      insert: v => (op = 'insert', valor = v, q), update: v => (op = 'update', valor = v, q), delete: () => (op = 'delete', q),
+      eq: (k, v) => (filtro = x => x[k] === v, q),
+      then(ok, mal) {
+        let data;
+        if (op === 'insert') { data = [{ id: uid(), orden: 0, subtitulo: '', creado: String(n), creada: String(n), ...valor }]; db[t].push(...data); }
+        else if (op === 'update') { data = db[t].filter(filtro); data.forEach(x => Object.assign(x, valor)); }
+        else if (op === 'delete') {
+          data = db[t].filter(filtro); db[t] = db[t].filter(x => !filtro(x));
+          if (t === 'obras') db.procesos = db.procesos.filter(p => !data.some(o => o.id === p.obra_id));
+        } else data = [...db[t]].sort((a, b) => a.orden - b.orden);
+        return Promise.resolve({ data: structuredClone(data), error: null }).then(ok, mal);
+      },
+    };
+    return q;
+  }
+  window.supabase = { createClient: () => ({
+    from: t => consulta(t.replace(/^letart_/, '')),
+    rpc: async () => ({ data: sesion === 'admin@prueba.test', error: null }),
+    auth: {
+      getSession: async () => ({ data: { session: null } }),
+      onAuthStateChange: () => {},
+      signInWithPassword: async ({ email, password }) => password === 'clave-de-prueba' ? (sesion = email, { error: null }) : { error: {} },
+      signOut: async () => { sesion = null; return {}; },
+    },
+    storage: { from: () => ({
+      upload: async ruta => (archivos.add(ruta), { data: {}, error: null }),
+      getPublicUrl: ruta => ({ data: { publicUrl: '${API}/storage/v1/object/public/letart/' + ruta } }),
+      remove: async rutas => (rutas.forEach(r => archivos.delete(r)), { error: null }),
+    }) },
+  }) };
+})();`;
+
+async function servir(ctx, origen, carpeta, extra = {}) {
+  await ctx.route(origen + '/**', r => {
+    const ruta = new URL(r.request().url()).pathname.replace(/^\/$/, '/index.html');
+    if (extra[ruta]) return r.fulfill({ body: extra[ruta], contentType: 'text/javascript' });
+    const f = path.join(carpeta, ruta);
+    if (!fs.existsSync(f)) return r.fulfill({ status: 404, body: '' });
+    return r.fulfill({ path: f, contentType: TIPOS[path.extname(f)] });
+  });
+  await ctx.route(API + '/storage/**', r => r.fulfill({ path: FOTO, contentType: 'image/jpeg' }));
+}
+
+async function panel(b) {
+  const ctx = await b.newContext({ viewport: { width: 390, height: 844 } });
+  await servir(ctx, 'https://admin.test', ADMIN, {
+    '/config.js': `window.CONFIG={SUPABASE_URL:'${API}',SUPABASE_ANON_KEY:'x',GALERIA_URL:'https://letart.test/'}`,
+  });
+  await ctx.route('https://cdn.jsdelivr.net/**', r => r.fulfill({ body: FALSO, contentType: 'text/javascript' }));
+  const p = await ctx.newPage();
+  const errores = [];
+  p.on('pageerror', e => errores.push(e.message));
+  p.on('console', m => m.type() === 'error' && errores.push(m.text()));
+  p.on('dialog', d => d.accept());
+  await p.goto('https://admin.test/');
+  const falso = f => p.evaluate(f);
+  const aviso = texto => p.waitForFunction(t => document.querySelector('#aviso').textContent.includes(t) && !document.body.hasAttribute('aria-busy'), texto);
+  const entrar = async (correo, clave) => {
+    await p.fill('[name=email]', correo); await p.fill('[name=password]', clave); await p.click('#form-acceso button');
+  };
+  assert(await p.isHidden('#panel'));
+  await entrar('admin@prueba.test', 'mala'); await aviso('incorrectos');
+  await entrar('otro@prueba.test', 'clave-de-prueba'); await aviso('no tiene permiso');
+  assert(await p.isHidden('#panel'), 'sin permiso no entra');
+  await entrar('admin@prueba.test', 'clave-de-prueba'); await p.waitForSelector('#panel', { state: 'visible' });
+  assert(await p.isDisabled('#nueva-obra'), 'sin categorías no hay obras');
+
+  await p.click('[data-vista=categorias]');
+  for (const nombre of ['Cerámica', 'Murales', 'Cerámica']) {
+    await p.fill('#form-categoria [name=nombre]', nombre); await p.click('#form-categoria button');
+    await p.waitForFunction(() => !document.body.hasAttribute('aria-busy') && !document.querySelector('#form-categoria [name=nombre]').value);
+  }
+  assert.deepStrictEqual(await falso(() => __falso.db.categorias.map(c => c.slug)), ['ceramica', 'murales', 'ceramica-2']);
+  await p.click('[aria-label="Subir MURALES"]');
+  await p.waitForFunction(() => __falso.db.categorias.find(c => c.slug === 'murales').orden === 0 && !document.body.hasAttribute('aria-busy'));
+  await p.locator('#lista-categorias .fila').last().getByText('Eliminar').click(); await aviso('eliminada');
+
+  // Obra nueva con imagen y proceso
+  await p.click('[data-vista=obras]'); await p.click('#nueva-obra');
+  await p.setInputFiles('[name=imagen]', FOTO);
+  await p.fill('#form-obra [name=titulo]', '<img src=x onerror=alert(1)>');
+  await p.selectOption('[name=categoria_id]', { label: 'CERÁMICA' });
+  await p.fill('[name=texto]', 'Mi historia');
+  await p.setInputFiles('[name=proceso]', [{ name: 'f.jpg', mimeType: 'image/jpeg', buffer: fs.readFileSync(FOTO) }, { name: 'v.mp4', mimeType: 'video/mp4', buffer: Buffer.from('x') }]);
+  await p.click('#form-obra button[type=submit]'); await aviso('Obra guardada');
+  assert.deepStrictEqual(await falso(() => [__falso.db.obras.length, __falso.db.procesos.length, __falso.archivos.size]), [1, 2, 3]);
+  assert.strictEqual(await p.locator('#lista-obras img[src="x"]').count(), 0, 'el título no se interpreta como HTML');
+
+  // Editar: agregar proceso a una obra ya publicada, quitar uno y cambiar de categoría
+  await p.setInputFiles('[name=proceso]', FOTO);
+  await p.selectOption('[name=categoria_id]', { label: 'MURALES' });
+  await p.click('#form-obra button[type=submit]'); await p.waitForFunction(() => __falso.db.procesos.length === 3 && !document.body.hasAttribute('aria-busy'));
+  await p.locator('#lista-proceso button').first().click(); await aviso('Archivo quitado');
+  assert.deepStrictEqual(await falso(() => [__falso.db.obras.length, __falso.db.procesos.length, __falso.archivos.size]), [1, 2, 3]);
+  await p.screenshot({ path: path.join(process.env.CAPTURAS || '/tmp', 'admin-editor.png') });
+  await p.click('#eliminar-obra'); await aviso('Obra eliminada');
+  assert.deepStrictEqual(await falso(() => [__falso.db.obras.length, __falso.db.procesos.length, __falso.archivos.size]), [0, 0, 0]);
+  await p.click('#salir');
+  assert(await p.isVisible('#acceso') && await p.isHidden('#panel'));
+  assert.deepStrictEqual(errores, []);
+  await ctx.close();
+  console.log('panel: ok');
+}
+
+async function galeria(b, modo) {
+  const ctx = await b.newContext({ viewport: modo === 'movil' ? { width: 390, height: 844 } : { width: 1440, height: 800 }, hasTouch: modo === 'movil', isMobile: modo === 'movil' });
+  await servir(ctx, 'https://letart.test', GALERIA, modo === 'local' ? {} : { '/js/config.js': `const SUPABASE={url:'${API}',clave:'x'};` });
+  const cat = (id, slug, nombre, tema, orden) => ({ id, slug, nombre, subtitulo: 'SUB', tema, orden });
+  const obra = (id, categoria_id, titulo, procesos = []) => ({ id, categoria_id, titulo, tecnica: 'Óleo', medidas: '', nota: '', texto: 'Texto remoto', alt: '', imagen: `${API}/storage/v1/object/public/letart/${id}.jpg`, orden: 0, procesos });
+  await ctx.route(API + '/rest/v1/**', r => {
+    if (modo === 'caido') return r.fulfill({ status: 500, body: '' });
+    const body = r.request().url().includes('/letart_categorias?')
+      ? [cat('a', 'ceramica', '<b>CERÁMICA</b>', 'replicas', 0), cat('b', 'vacia', 'VACÍA', 'libre', 1), cat('c', 'murales', 'MURALES', 'replicas', 2)]
+      : [obra('2', 'c', 'Segunda'), obra('1', 'a', 'Primera', [{ archivo: `${API}/storage/v1/object/public/letart/p.jpg`, orden: 0, creado: '1' }])];
+    return r.fulfill({ json: body, headers: { 'access-control-allow-origin': '*' } });
+  });
+  const p = await ctx.newPage();
+  const errores = [];
+  p.on('pageerror', e => errores.push(e.message));
+  await p.goto('https://letart.test/', { waitUntil: 'networkidle' });
+  await p.click('#btn-entrar');
+  await p.waitForTimeout(2500);
+  const salas = await p.$$eval('.sala[data-sala]', s => s.map(x => [x.dataset.sala, x.dataset.tema]));
+  const obras = await p.$$eval('.obra', o => o.length);
+  if (modo === 'local' || modo === 'caido') {
+    assert.strictEqual(salas.length, 6); assert.strictEqual(obras, 22);
+  } else {
+    assert.deepStrictEqual(salas, [['ceramica', 'replicas'], ['murales', 'replicas']]);
+    assert.strictEqual(obras, 2);
+    assert.strictEqual(await p.locator('.indice-item b').count(), 0, 'nombre escapado');
+    assert.strictEqual(await p.evaluate(() => document.documentElement.dataset.salaActiva), 'replicas');
+    assert.strictEqual(await p.$eval('.sala[data-sala="murales"]', e => getComputedStyle(e, '::before').content !== 'none'), true);
+    await p.screenshot({ path: path.join(process.env.CAPTURAS || '/tmp', `galeria-${modo}.png`) });
+    await p.evaluate(() => document.querySelector('.obra-btn').click());
+    await p.waitForTimeout(900);
+    assert.strictEqual(await p.textContent('#visor-titulo'), 'Primera');
+    assert.strictEqual(await p.locator('.visor-mini').count(), 2);
+    assert.strictEqual(await p.textContent('#visor-artista'), 'Texto remoto');
+    await p.screenshot({ path: path.join(process.env.CAPTURAS || '/tmp', `visor-${modo}.png`) });
+  }
+  assert.deepStrictEqual(errores, []);
+  await ctx.close();
+  console.log(`galería ${modo}: ok`);
+}
+
+(async () => {
+  const b = await chromium.launch({ channel: 'chrome' });
+  try {
+    await panel(b);
+    for (const modo of ['local', 'caido', 'escritorio', 'movil']) await galeria(b, modo);
+  } finally {
+    await b.close();
+  }
+})().catch(e => { console.error(e); process.exit(1); });

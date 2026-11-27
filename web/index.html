@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self'; connect-src 'self' https://*.supabase.co; img-src 'self' https: blob: data:; media-src https: blob:; base-uri 'none'; form-action 'self'; object-src 'none'">
+  <title>Administración · letart</title>
+  <link rel="stylesheet" href="estilos.css">
+</head>
+<body>
+  <p class="aviso" id="aviso" role="status" aria-live="polite" hidden></p>
+
+  <main class="acceso" id="acceso" hidden>
+    <form id="form-acceso">
+      <h1>Administración</h1>
+      <label>Correo <input type="email" name="email" autocomplete="username" required></label>
+      <label>Contraseña <input type="password" name="password" autocomplete="current-password" required></label>
+      <button type="submit" class="primario">Entrar</button>
+    </form>
+  </main>
+
+  <div id="panel" hidden>
+    <header>
+      <strong>letart · admin</strong>
+      <nav>
+        <button type="button" data-vista="obras" aria-pressed="true">Obras</button>
+        <button type="button" data-vista="categorias" aria-pressed="false">Categorías</button>
+      </nav>
+      <a id="ver-galeria" target="_blank" rel="noopener">Ver galería</a>
+      <button type="button" id="salir">Salir</button>
+    </header>
+
+    <main id="vista-obras">
+      <button type="button" class="primario" id="nueva-obra">+ Nueva obra</button>
+      <div id="lista-obras"></div>
+    </main>
+
+    <main id="vista-categorias" hidden>
+      <form id="form-categoria" class="tarjeta">
+        <h2>Nueva categoría</h2>
+        <label>Nombre <input name="nombre" maxlength="20" required></label>
+        <label>Subtítulo <input name="subtitulo" maxlength="80"></label>
+        <label>Estilo de sala <select name="tema"></select></label>
+        <button type="submit" class="primario">Crear categoría</button>
+      </form>
+      <p class="ayuda">Una categoría aparece en la galería cuando tiene al menos una obra.</p>
+      <div id="lista-categorias"></div>
+    </main>
+  </div>
+
+  <dialog id="editor">
+    <form id="form-obra">
+      <h2 id="editor-titulo">Nueva obra</h2>
+      <img id="vista-imagen" alt="" hidden>
+      <label><span id="rotulo-imagen">Imagen de la obra</span> <input type="file" name="imagen" accept="image/jpeg,image/png,image/webp"></label>
+      <label>Título <input name="titulo" maxlength="120" required></label>
+      <label>Categoría <select name="categoria_id" required></select></label>
+      <div class="dos">
+        <label>Técnica <input name="tecnica" placeholder="Óleo"></label>
+        <label>Medidas <input name="medidas" placeholder="40 × 30 cm"></label>
+      </div>
+      <label>Nota corta <input name="nota" placeholder="Réplica de…"></label>
+      <label>Texto de la artista <textarea name="texto" rows="6"></textarea></label>
+      <label>Descripción de la imagen (para lectores de pantalla) <input name="alt"></label>
+      <fieldset>
+        <legend>Proceso</legend>
+        <ul id="lista-proceso"></ul>
+        <label>Añadir fotos o videos (jpg, png, webp, mp4, webm; máx. 50 MB cada uno)
+          <input type="file" name="proceso" accept="image/jpeg,image/png,image/webp,video/mp4,video/webm" multiple></label>
+      </fieldset>
+      <div class="acciones">
+        <button type="button" class="peligro" id="eliminar-obra">Eliminar obra</button>
+        <button type="button" id="cerrar-editor">Cerrar</button>
+        <button type="submit" class="primario">Guardar</button>
+      </div>
+      <p class="estado" id="estado-editor" role="status"></p>
+    </form>
+  </dialog>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+  <script src="config.js"></script>
+  <script src="admin.js"></script>
+</body>
+</html>
