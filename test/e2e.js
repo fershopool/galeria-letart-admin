@@ -100,6 +100,7 @@ async function panel(b) {
     await p.waitForFunction(() => !document.body.hasAttribute('aria-busy') && !document.querySelector('#form-categoria [name=nombre]').value);
   }
   assert.deepStrictEqual(await falso(() => __falso.db.categorias.map(c => c.slug)), ['ceramica', 'murales', 'ceramica-2']);
+  assert.deepStrictEqual(await falso(() => __falso.db.categorias.map(c => c.tema)), ['mascotas', 'mascotas', 'mascotas'], 'el diseño se conserva tras crear');
   await p.click('[aria-label="Subir MURALES"]');
   await p.waitForFunction(() => __falso.db.categorias.find(c => c.slug === 'murales').orden === 0 && !document.body.hasAttribute('aria-busy'));
   await p.locator('#lista-categorias .fila').last().getByRole('button', { name: 'Eliminar' }).click(); await aviso('eliminada');
@@ -157,9 +158,12 @@ async function panel(b) {
   await p.click('[data-vista=categorias]');
   await p.screenshot({ path: path.join(process.env.CAPTURAS || '/tmp', 'admin-categorias.png'), fullPage: true });
   assert(await p.locator('#lista-categorias .primario').first().isDisabled(), 'guardar solo con cambios');
-  await p.locator('#lista-categorias input').first().fill('Barro');
+  await p.locator('#lista-categorias .fila input').first().fill('Barro');
+  await p.locator('#lista-categorias .fila').first().locator('summary').click();
+  await p.locator('#lista-categorias .fila').first().getByText('Noche estrellada').click();
+  await p.screenshot({ path: path.join(process.env.CAPTURAS || '/tmp', 'admin-temas.png') });
   await p.locator('#lista-categorias .primario').first().click(); await aviso('Categoría guardada');
-  assert(await falso(() => __falso.db.categorias.some(c => c.nombre === 'BARRO')));
+  assert(await falso(() => __falso.db.categorias.some(c => c.nombre === 'BARRO' && c.tema === 'estrellas')));
   await p.click('[data-vista=obras]');
   await reabrir();
   assert.strictEqual(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'sin desborde en móvil');
@@ -189,7 +193,25 @@ async function galeria(b, modo) {
   p.on('pageerror', e => errores.push(e.message));
   await p.goto('https://letart.test/', { waitUntil: 'networkidle' });
   await p.click('#btn-entrar');
-  await p.waitForTimeout(2500);
+  await p.waitForSelector('#intro[open]');
+  await p.waitForTimeout(3200);
+  assert.strictEqual(await p.locator('.puerta').count(), modo === 'local' || modo === 'caido' ? 6 : 2);
+  const comenzar = await p.locator('#intro-comenzar').boundingBox();
+  assert(comenzar.y + comenzar.height <= p.viewportSize().height, 'botón de comenzar a la vista');
+  await p.screenshot({ path: path.join(process.env.CAPTURAS || '/tmp', `intro-${modo}.png`) });
+  assert(await p.isHidden('#deslizar-aviso'));
+  await p.click('#intro-comenzar');
+  await p.waitForSelector('#intro', { state: 'hidden' });
+  assert(await p.isHidden('#entrada'));
+  assert.strictEqual(await p.isVisible('#deslizar-aviso'), modo === 'movil', 'guía solo en móvil');
+  if (modo === 'movil') {
+    await p.waitForTimeout(700);
+    await p.screenshot({ path: path.join(process.env.CAPTURAS || '/tmp', 'guia-movil.png') });
+    await p.$eval('#pista', e => e.scrollTo({ left: 200, behavior: 'instant' }));
+    await p.waitForSelector('#deslizar-aviso', { state: 'hidden' });
+    await p.$eval('#pista', e => e.scrollTo({ left: 0, behavior: 'instant' }));
+  }
+  await p.waitForTimeout(600);
   const salas = await p.$$eval('.sala[data-sala]', s => s.map(x => [x.dataset.sala, x.dataset.tema]));
   const obras = await p.$$eval('.obra', o => o.length);
   if (modo === 'local' || modo === 'caido') {

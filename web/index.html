@@ -63,7 +63,9 @@
           <label>Nombre (máx. 20) <input name="nombre" maxlength="20" class="mayusculas" placeholder="Cerámica" required></label>
           <label>Subtítulo <input name="subtitulo" maxlength="80" class="mayusculas" placeholder="Piezas únicas"></label>
         </div>
-        <label>Estilo de sala <span class="con-muestra"><span class="muestra" aria-hidden="true"></span><select name="tema"></select></span></label>
+        <fieldset class="sin-caja" id="temas-nueva">
+          <legend>Diseño de la sala</legend>
+        </fieldset>
         <button type="submit" class="primario">Crear categoría</button>
       </form>
       <div id="lista-categorias"></div>

@@ -10,7 +10,7 @@ eliminarlas. Datos y archivos en Supabase. La galería pública es el repo `gale
    `admins`, `es_admin()`, `textos`, `comentarios` ni el bucket `textos`. La cuota gratuita
    (almacenamiento y tráfico) es común a las dos webs.
 2. **SQL Editor**: ejecuta `supabase/schema.sql` y después `supabase/seed.sql` (las 22 obras actuales).
-   En una base creada antes de la descripción por paso, ejecuta `supabase/migracion-02-proceso.sql`.
+   En una base creada antes de la descripción por paso, ejecuta `supabase/migracion-02-proceso.sql`; para los diseños de sala nuevos, `migracion-03-temas.sql`.
 3. El registro de cuentas nuevas ya está cerrado en este proyecto; déjalo así.
 4. **Authentication → Users → Add user**: crea el correo y la contraseña de quien administra
    (marca *Auto Confirm User*). Usa una contraseña larga y única.

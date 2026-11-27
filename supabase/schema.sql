@@ -21,7 +21,7 @@ create table public.letart_categorias (
   nombre    text not null check (char_length(btrim(nombre)) between 1 and 20),
   subtitulo text not null default '',
   tema      text not null default 'mascotas'
-            check (tema in ('mascotas', 'naturaleza', 'replicas', 'digital', 'libre', 'textiles')),
+            check (tema in ('mascotas', 'naturaleza', 'replicas', 'digital', 'libre', 'textiles', 'oceano', 'estrellas', 'mexicano', 'blanca', 'atardecer', 'ladrillo')),
   orden     integer not null default 0
 );
 

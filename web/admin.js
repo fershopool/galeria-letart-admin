@@ -11,8 +11,18 @@
   // .mov y .m4v son el mismo contenedor que mp4: se suben como mp4 para que Chrome los reproduzca
   const TIPOS_VIDEO = { 'video/mp4': 'mp4', 'video/webm': 'webm', 'video/quicktime': 'mp4', 'video/x-m4v': 'mp4' };
   const TEMAS = {
-    mascotas: 'Terracota y madera', naturaleza: 'Invernadero verde', replicas: 'Salón clásico',
-    digital: 'Sala oscura digital', libre: 'Taller claro', textiles: 'Índigo y tela',
+    mascotas: 'Terracota y madera',
+    naturaleza: 'Invernadero verde',
+    replicas: 'Salón clásico',
+    digital: 'Sala oscura digital',
+    libre: 'Taller claro',
+    textiles: 'Índigo y tela',
+    oceano: 'Fondo del mar',
+    estrellas: 'Noche estrellada',
+    mexicano: 'Rosa mexicano',
+    blanca: 'Galería blanca',
+    atardecer: 'Atardecer',
+    ladrillo: 'Muro de ladrillo',
   };
 
   const $ = s => document.querySelector(s);
@@ -409,14 +419,15 @@
   });
 
   /* ---------- Categorías ---------- */
-  const opcionesTema = () => Object.entries(TEMAS).map(([value, textContent]) => el('option', { value, textContent }));
+  // Selector visual: una miniatura de cada diseño de sala
+  function selectorTema(nombre, elegido) {
+    return el('div', { className: 'temas' }, ...Object.entries(TEMAS).map(([id, texto]) => el('label', { className: 'tema' },
+      el('input', { type: 'radio', name: nombre, value: id, defaultChecked: id === elegido }),   // default: así reset() lo conserva
+      el('span', { className: `mini tema-${id}`, ariaHidden: 'true' }, el('i')),
+      el('span', { textContent: texto }))));
+  }
   const formCategoria = $('#form-categoria');
-  formCategoria.elements.tema.append(...opcionesTema());
-  // Muestra de color junto al selector de estilo
-  const pintarMuestra = (select, muestra) => { muestra.className = `muestra tema-${select.value}`; };
-  const muestraNueva = formCategoria.querySelector('.muestra');
-  pintarMuestra(formCategoria.elements.tema, muestraNueva);
-  formCategoria.elements.tema.addEventListener('change', e => pintarMuestra(e.target, muestraNueva));
+  $('#temas-nueva').append(selectorTema('tema', 'mascotas'));
 
   function slugLibre(nombre) {
     const base = nombre.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
@@ -436,7 +447,6 @@
         nombre, slug: slugLibre(nombre), subtitulo: f.subtitulo.value.trim().toUpperCase(), tema: f.tema.value, orden: siguiente(categorias),
       }));
       formCategoria.reset();
-      pintarMuestra(f.tema, muestraNueva);
       await cargar();
     }, 'Categoría creada');
   });
@@ -446,23 +456,20 @@
       const n = obras.filter(o => o.categoria_id === c.id).length;
       const nombre = el('input', { value: c.nombre, maxLength: 20, className: 'mayusculas' });
       const sub = el('input', { value: c.subtitulo, maxLength: 80, className: 'mayusculas' });
-      const tema = el('select', {}, ...opcionesTema());
-      tema.value = c.tema;
-      const muestra = el('span', { ariaHidden: 'true' });
-      pintarMuestra(tema, muestra);
+      const temas = selectorTema(`tema-${c.id}`, c.tema);
       const guardar = el('button', {
         type: 'button', className: 'primario', textContent: 'Guardar cambios', disabled: true,
         onclick: () => hacer(async () => {
           if (!nombre.value.trim()) throw new Error('La categoría necesita nombre.');
           await cambiar(db.from('letart_categorias').update({
-            nombre: nombre.value.trim().toUpperCase(), subtitulo: sub.value.trim().toUpperCase(), tema: tema.value,
+            nombre: nombre.value.trim().toUpperCase(), subtitulo: sub.value.trim().toUpperCase(), tema: temas.querySelector('input:checked').value,
           }).eq('id', c.id));
           await cargar();
         }, 'Categoría guardada'),
       });
       const fila = el('div', { className: 'fila tarjeta' },
         el('div', { className: 'dos' }, el('label', {}, 'Nombre', nombre), el('label', {}, 'Subtítulo', sub)),
-        el('label', {}, 'Estilo de sala', el('span', { className: 'con-muestra' }, muestra, tema)),
+        el('details', {}, el('summary', { textContent: `Diseño de la sala: ${TEMAS[c.tema]}` }), temas),
         el('div', { className: 'fila-pie' },
           el('span', { className: n ? 'etiqueta' : 'etiqueta falta', textContent: n ? `${plural(n, 'obra', 'obras')} · visible` : 'Sin obras · oculta en la galería' }),
           ...flechas('categorias', categorias, i, c.nombre),
@@ -475,7 +482,7 @@
             }, 'Categoría eliminada'),
           })]),
           guardar));
-      fila.addEventListener('input', () => { guardar.disabled = false; pintarMuestra(tema, muestra); });
+      fila.addEventListener('input', () => { guardar.disabled = false; });
       return fila;
     }));
   }

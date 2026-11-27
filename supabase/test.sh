@@ -12,6 +12,7 @@ sql() { "$BIN/psql" -h "$DIR" -U postgres -d postgres -v ON_ERROR_STOP=1 -q "$@"
 sql -f stubs.sql
 sql -f schema.sql
 sql -f migracion-02-proceso.sql
+sql -f migracion-03-temas.sql
 sql -f seed.sql
 sql -f seed.sql
 sql -f permisos.test.sql
